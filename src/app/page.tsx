@@ -1,65 +1,93 @@
-import Image from "next/image";
+'use client';
+import { useReducer, useCallback, useState, useEffect } from 'react';
+import { gameReducer, initialState } from '@/lib/game/reducer';
+import { useGameLoop } from '@/hooks/useGameLoop';
+import { useInput, useTouchInput } from '@/hooks/useInput';
+import GameBoard from '@/components/game/GameBoard';
+import NextPuyo from '@/components/game/NextPuyo';
+import ScorePanel from '@/components/game/ScorePanel';
+import GameOverlay from '@/components/game/GameOverlay';
 
 export default function Home() {
+  const [state, dispatch] = useReducer(gameReducer, undefined, initialState);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    const saved = localStorage.getItem('puyo-theme') as 'dark' | 'light' | null;
+    if (saved) setTheme(saved);
+  }, []);
+
+  useEffect(() => {
+    document.body.classList.toggle('light', theme === 'light');
+    localStorage.setItem('puyo-theme', theme);
+  }, [theme]);
+
+  const isActive = state.started && !state.paused && state.phase !== 'gameover' && state.phase !== 'idle';
+
+  const tick = useCallback(() => dispatch({ type: 'TICK' }), []);
+
+  useGameLoop(isActive, state.level, tick, state.phase);
+  useInput(dispatch, isActive);
+  useTouchInput(dispatch, isActive);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="min-h-screen flex items-center justify-center p-4 transition-colors duration-300" style={{ background: 'var(--color-background)' }}>
+      {/* Background glow */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute -top-40 -left-40 w-96 h-96 bg-purple-700/20 rounded-full blur-3xl" />
+        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-700/20 rounded-full blur-3xl" />
+      </div>
+
+      <div className="relative flex items-start gap-4 sm:gap-6">
+        {/* Left panel: Score */}
+        <div className="flex flex-col gap-6 pt-2 w-20 sm:w-28">
+          <ScorePanel
+            score={state.score}
+            highScore={state.highScore}
+            level={state.level}
+            chain={state.chain}
+          />
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        {/* Board */}
+        <div className="relative" style={{ width: 'min(60vw, 240px)' }}>
+          <GameBoard
+            board={state.board}
+            current={state.current}
+            clearingCells={state.clearingCells}
+            chain={state.chain}
+          />
+          <GameOverlay
+            phase={state.phase}
+            paused={state.paused}
+            score={state.score}
+            highScore={state.highScore}
+            onStart={() => dispatch({ type: 'START' })}
+            onResume={() => dispatch({ type: 'RESUME' })}
+            onReset={() => dispatch({ type: 'RESET' })}
+          />
         </div>
-      </main>
-    </div>
+
+        {/* Right panel: Next */}
+        <div className="flex flex-col gap-6 pt-2 w-14 sm:w-20">
+          <NextPuyo pairs={state.next} />
+          {state.started && state.phase !== 'gameover' && (
+            <button
+              onClick={() => dispatch({ type: 'PAUSE' })}
+              className="mt-4 text-white/30 hover:text-white/60 text-xs transition-colors"
+            >
+              {state.paused ? '▶' : '⏸'}
+            </button>
+          )}
+          <button
+            onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
+            className="text-white/30 hover:text-white/60 text-base transition-colors"
+            title="ライト/ダーク切替"
+          >
+            {theme === 'dark' ? '☀' : '🌙'}
+          </button>
+        </div>
+      </div>
+    </main>
   );
 }
